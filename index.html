@@ -114,6 +114,7 @@ function holdTotal(h){const sub=h.cart.reduce((s,l)=>s+l.price*l.qty,0),d=h.disc
 function discAmt(){const d=ui.disc,sub=subtotal();if(!d||sub<=0)return 0;return d.type==='pct'?Math.round(sub*d.value/100):Math.min(d.value,sub)}
 const total=()=>subtotal()-discAmt();
 const FS=[['0.9','小'],['1','標準'],['1.15','大'],['1.3','特大']],fsc=k=>Number(db.settings[k])||1;
+const NOTES0='不要珍珠\n珍珠換棉花糖\n醬多\n醬少\n珍珠另外包',noteOpts=()=>(db.settings.notes===undefined?NOTES0:db.settings.notes).split('\n').map(x=>x.trim()).filter(Boolean),lnote=l=>(l.notes||[]).join('、');
 const TYPES=['外帶','內用','電話自取'];
 const PAYS=[['line','LINE Pay'],['tw','台灣 Pay'],['ue','Uber Eats'],['fp','熊貓'],['fm','foodomo']],PLAT=['Uber Eats','熊貓','foodomo'];
 const payDivs=o=>PAYS.map(([k,n])=>`<div><small>${n}</small><b>${money(o[k]||0)}</b></div>`).join(''),payOps=o=>PAYS.map(([k,n])=>({t:'kv',a:n,b:money(o[k]||0)}));
@@ -128,7 +129,7 @@ let needLogin=false,fb=null,fbUser=null,fbLoading=null,syncErr='',authed=localSt
 function loadSync(){try{const x=JSON.parse(localStorage.getItem(SK));if(x&&x.out&&x.last)return x}catch(e){}return{init:false,last:{orders:0,closes:0},out:{orders:[],closes:[],cfg:false}}}
 let sync=loadSync();
 const saveSync=()=>{try{localStorage.setItem(SK,JSON.stringify(sync))}catch(e){}};
-const CFG_KEYS=['name','footer','logo','copies','pin'];
+const CFG_KEYS=['name','footer','logo','copies','pin','notes'];
 function cfgPart(){const st={};CFG_KEYS.forEach(k=>{if(db.settings[k]!==undefined)st[k]=db.settings[k]});return{menu:db.menu,settings:st,noFloor:db.noFloor||0}}
 const cfgSig=()=>JSON.stringify(cfgPart());
 let lastCfgSig=cfgSig();
@@ -235,7 +236,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>王子神谷</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v5</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v6</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -243,7 +244,7 @@ const views={
   return `<div class="sale"><div class="cats">${db.menu.map(c=>`<button class="${cat&&c.id===cat.id?'on':''}" data-act="cat" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>
   <div class="items">${cat?cat.items.map(i=>`<button class="${i.price<0?'neg':''}" data-act="add" data-id="${i.id}"><span>${esc(i.name)}</span><i>${money(i.price)}</i></button>`).join(''):''}
    <button data-act="custom" style="border:2px dashed #cfcabd;background:transparent"><span>自訂金額</span><i>＋</i></button></div>
-  <div class="cart"><div class="lines">${ui.cart.length?ui.cart.map((l,i)=>`<div class="line"><div>${esc(l.name)}<br><small>${money(l.price)}</small></div><div style="text-align:right"><b>${money(l.price*l.qty)}</b>
+  <div class="cart"><div class="lines">${ui.cart.length?ui.cart.map((l,i)=>`<div class="line"><div>${esc(l.name)}<br><small>${money(l.price)}</small> <button data-act="lnote" data-id="${i}" style="background:${lnote(l)?'#f28b82':'#eee'};padding:2px 10px;font-size:13px">備註</button>${lnote(l)?`<div style="color:#c0392b;font-size:14px">※ ${esc(lnote(l))}</div>`:''}</div><div style="text-align:right"><b>${money(l.price*l.qty)}</b>
    <div class="q"><button data-act="dec" data-id="${i}">−</button><button data-act="qty" data-id="${i}">${l.qty}</button><button data-act="inc" data-id="${i}">＋</button></div></div></div>`).join(''):'<p style="color:#999;text-align:center;margin-top:40px">點選左側商品加入</p>'}</div>
   <div class="tot"><div><span>小計</span><span>${money(sub)}</span></div>
    <div><span>折扣${ui.disc?(ui.disc.type==='pct'?`（${ui.disc.value}% off）`:''):''}</span><span>${da?money(-da):'$0'}</span></div>
@@ -292,6 +293,7 @@ const views={
   return `<div class="page"><div class="card"><h3>收據</h3>
    <label><span>店名（無 Logo 時）</span><input data-ch="set" data-id="name" value="${esc(s.name)}"></label>
    <label><span>Logo 圖片</span><input type="file" accept="image/*" data-ch="logo"> ${s.logo?`<img src="${s.logo}" style="height:36px;vertical-align:middle"> <button class="ghost" data-act="logoDel">移除</button>`:''}</label>
+   <label><span>品項備註選項</span><textarea data-ch="set" data-id="notes" rows="5" placeholder="一行一個" style="width:min(420px,100%);vertical-align:top">${esc(s.notes===undefined?NOTES0:s.notes)}</textarea></label>
    <label><span>單尾文字</span><textarea data-ch="set" data-id="footer" rows="5" style="width:min(420px,100%);vertical-align:top">${esc(s.footer)}</textarea></label>
    <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[0,1,2,3].map(n=>`<option value="${n}" ${s.copies==n?'selected':''}>${n?n:'0（不印收據、不開錢箱）'}</option>`).join('')}</select></label>
    <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（自動判斷）</option><option value="webprnt" ${s.printer==='webprnt'?'selected':''}>Star 出單機（WebPRNT Browser App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
@@ -315,12 +317,13 @@ function modalHtml(){
   <div class="quick">${(m.quick||[]).map(([l,v])=>`<button data-act="padQuick" data-id="${v}">${esc(l)}</button>`).join('')}</div>
   <div class="pad">${['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(k=>`<button data-act="padKey" data-id="${k}">${k}</button>`).join('')}</div>
   <div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="pri" data-act="padOk">確定</button></div></div></div>`;
+ if(m.kind==='lnote'){const l=ui.cart[m.idx],on=l.notes||[];return `<div class="mask"><div class="dlg"><h3>${esc(l.name)}　備註</h3><div style="display:flex;flex-wrap:wrap;gap:8px">${noteOpts().map(n=>`<button data-act="lnoteTog" data-id="${esc(n)}" style="padding:14px 16px;background:${on.includes(n)?'#f28b82':'#eee'};font-weight:${on.includes(n)?700:400}">${esc(n)}</button>`).join('')||'<p style="color:#999">還沒有備註選項，請到「設定」新增。</p>'}</div><div class="row"><button class="ghost" data-act="lnoteClr">清除</button><button class="pri" data-act="closeModal">完成</button></div></div></div>`}
  if(m.kind==='hold')return `<div class="mask"><div class="dlg"><h3>暫存這筆訂單</h3><p>先存起來，客人來付款時再從「暫存單」取回結帳。暫存單不算營業額。</p><label><span>備註</span><input id="holdNote" placeholder="姓名／電話／取餐時間（可不填）" value="${esc(ui.note)}"></label><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="pri" data-act="holdOk">暫存</button></div></div></div>`;
- if(m.kind==='holds')return `<div class="mask"><div class="dlg" style="max-height:86vh;overflow:auto"><h3>暫存單（${db.holds.length}）</h3>${db.holds.map(h=>`<div style="border-top:1px solid #eee;padding:10px 0"><div style="display:flex;justify-content:space-between"><b>${stamp(h.time).slice(5,16)}　${esc(h.type||'')}</b><b>${money(holdTotal(h))}</b></div>${h.note?`<div style="color:#a0651a">${esc(h.note)}</div>`:''}<div style="color:#666;font-size:14px">${h.cart.map(l=>esc(l.name)+' ×'+l.qty).join('、')}</div><div class="row"><button class="ghost" data-act="holdDel" data-id="${h.id}">刪除</button><button class="pri" data-act="holdLoad" data-id="${h.id}">取回結帳</button></div></div>`).join('')||'<p style="color:#999">目前沒有暫存單</p>'}<div class="row"><button class="ghost" data-act="closeModal">關閉</button></div></div></div>`;
+ if(m.kind==='holds')return `<div class="mask"><div class="dlg" style="max-height:86vh;overflow:auto"><h3>暫存單（${db.holds.length}）</h3>${db.holds.map(h=>`<div style="border-top:1px solid #eee;padding:10px 0"><div style="display:flex;justify-content:space-between"><b>${stamp(h.time).slice(5,16)}　${esc(h.type||'')}</b><b>${money(holdTotal(h))}</b></div>${h.note?`<div style="color:#a0651a">${esc(h.note)}</div>`:''}<div style="color:#666;font-size:14px">${h.cart.map(l=>esc(l.name)+(lnote(l)?'（'+esc(lnote(l))+'）':'')+' ×'+l.qty).join('、')}</div><div class="row"><button class="ghost" data-act="holdDel" data-id="${h.id}">刪除</button><button class="pri" data-act="holdLoad" data-id="${h.id}">取回結帳</button></div></div>`).join('')||'<p style="color:#999">目前沒有暫存單</p>'}<div class="row"><button class="ghost" data-act="closeModal">關閉</button></div></div></div>`;
  if(m.kind==='disc')return `<div class="mask"><div class="dlg"><h3>折扣</h3><div class="row"><button class="pri" data-act="discAmt">折抵金額</button><button class="pri" data-act="discPct">打折（%）</button></div>
   <div class="row"><button class="ghost" data-act="discClear">清除折扣</button><button class="ghost" data-act="closeModal">取消</button></div></div></div>`;
  if(m.kind==='order'){const o=db.orders.find(x=>x.id===m.id);return `<div class="mask"><div class="dlg"><h3>#${no8(o.no)}${o.void?'（已作廢）':''}</h3><p>${stamp(o.time)}　當日 ${o.dayNo} 號${o.type?'　'+esc(o.type):''}</p>${o.note?`<p>備註：${esc(o.note)}</p>`:''}
-  <table>${o.items.map(i=>`<tr><td>${esc(i.name)} × ${i.qty}</td><td class="r">${money(i.price*i.qty)}</td></tr>`).join('')}
+  <table>${o.items.map(i=>`<tr><td>${esc(i.name)} × ${i.qty}${i.note?`<br><small style="color:#c0392b">※ ${esc(i.note)}</small>`:''}</td><td class="r">${money(i.price*i.qty)}</td></tr>`).join('')}
   ${o.discount?`<tr><td>折扣</td><td class="r">${money(-o.discount)}</td></tr>`:''}<tr><th>合計</th><th class="r">${money(o.total)}</th></tr>
   <tr><td>${o.pay}${o.pay==='現金'?` 收 ${money(o.received)}`:''}</td><td class="r">${o.pay==='現金'?'找 '+money(o.change):''}</td></tr></table>
   <div class="row"><button class="ghost" data-act="reprint" data-id="${o.id}">重印</button>${o.void?'':`<button class="danger" data-act="void" data-id="${o.id}">作廢</button>`}<button class="ghost" data-act="closeModal">關閉</button></div></div></div>`}
@@ -342,7 +345,7 @@ function receiptHtml(o,px){
  <div style="text-align:center">${s.logo?`<img src="${s.logo}" style="max-width:85%">`:`<div style="font-size:1.9em;font-weight:700;letter-spacing:.25em">${esc(s.name)}</div>`}</div>
  <div style="text-align:center;margin:.3em 0">交易明細${o.void?'（已作廢）':''}</div>${o.type?`<div style="text-align:center;font-size:1.4em;font-weight:700">${esc(o.type)}</div>`:''}
  ${kv('單號 #'+no8(o.no),'當日 '+o.dayNo+' 號')}${kv(stamp(o.time),'')}${o.note?`<div>備註：${esc(o.note)}</div>`:''}${line}
- ${o.items.map(i=>`<div>${esc(i.name)}</div>${kv('　'+money(i.price)+' × '+i.qty,money(i.price*i.qty))}`).join('')}${line}
+ ${o.items.map(i=>`<div>${esc(i.name)}</div>${i.note?`<div>　※ ${esc(i.note)}</div>`:''}${kv('　'+money(i.price)+' × '+i.qty,money(i.price*i.qty))}`).join('')}${line}
  ${kv('小計',money(o.subtotal))}${o.discount?kv('折扣',money(-o.discount)):''}${kv('合計',money(o.total),1)}
  ${kv('付款方式',o.pay)}${o.pay==='現金'?kv('收現',money(o.received))+kv('找零',money(o.change)):''}${line}
  <div style="text-align:center;white-space:pre-line">${esc(s.footer)}</div><div style="height:1.5em"></div></div>`;
@@ -360,7 +363,7 @@ function receiptOps(o){
  const s=db.settings,L=[];
  L.push(s.logo?{t:'img',src:s.logo}:{t:'c',text:s.name,size:40,bold:1});
  L.push({t:'c',text:'交易明細'+(o.void?'（已作廢）':'')});if(o.type)L.push({t:'c',text:o.type,size:34,bold:1});L.push({t:'kv',a:'單號 #'+no8(o.no),b:'當日 '+o.dayNo+' 號'},{t:'kv',a:stamp(o.time),b:''});if(o.note)L.push({t:'l',text:'備註：'+o.note});L.push({t:'hr'});
- o.items.forEach(i=>L.push({t:'l',text:i.name},{t:'kv',a:'  '+money(i.price)+' × '+i.qty,b:money(i.price*i.qty)}));
+ o.items.forEach(i=>L.push({t:'l',text:i.name},...(i.note?[{t:'l',text:'  ※ '+i.note}]:[]),{t:'kv',a:'  '+money(i.price)+' × '+i.qty,b:money(i.price*i.qty)}));
  L.push({t:'hr'},{t:'kv',a:'小計',b:money(o.subtotal)});if(o.discount)L.push({t:'kv',a:'折扣',b:money(-o.discount)});
  L.push({t:'kv',a:'合計',b:money(o.total),size:34,bold:1},{t:'kv',a:'付款方式',b:o.pay});
  if(o.pay==='現金')L.push({t:'kv',a:'收現',b:money(o.received)},{t:'kv',a:'找零',b:money(o.change)});
@@ -430,7 +433,7 @@ function printOrder(o,drawer,copies){const n=copies==null?db.settings.copies:cop
 function findItem(id){for(const c of db.menu){const i=c.items.find(x=>x.id===id);if(i)return{c,i}}}
 function finish(pay,received){
  const sub=subtotal(),da=discAmt(),t=sub-da,now=new Date(),d=today(now);
- const o={id:uid(),no:db.nextNo++,dayNo:dayOrders(d).length+1,date:d,time:now.toISOString(),type:ui.type,note:ui.note||'',items:ui.cart.map(l=>({name:l.name,cat:l.cat,price:l.price,qty:l.qty})),subtotal:sub,discount:da,total:t,pay,received:received||0,change:pay==='現金'?(received||0)-t:0,void:false};
+ const o={id:uid(),no:db.nextNo++,dayNo:dayOrders(d).length+1,date:d,time:now.toISOString(),type:ui.type,note:ui.note||'',items:ui.cart.map(l=>({name:l.name,cat:l.cat,price:l.price,qty:l.qty,note:lnote(l)})),subtotal:sub,discount:da,total:t,pay,received:received||0,change:pay==='現金'?(received||0)-t:0,void:false};
  db.orders.push(o);mark('orders',o.id);save();ui.cart=[];ui.note='';ui.type='外帶';ui.disc=null;ui.modal=null;
  toast(pay==='現金'?`已結帳　找零 ${money(o.change)}`:'已結帳（'+pay+'）');
  printOrder(o,pay==='現金');
@@ -440,8 +443,11 @@ const act={
  tab(d){if(d.id==='sale')lock();if(LOCKED.includes(d.id))return needAdmin(()=>{ui.tab=d.id;render()});ui.tab=d.id;render()},
  lock(){lock();if(LOCKED.includes(ui.tab))ui.tab='sale';render()},
  cat(d){ui.cat=d.id;render()},
- add(d){const f=findItem(d.id);if(!f)return;const l=ui.cart.find(x=>x.id===d.id);l?l.qty++:ui.cart.push({id:d.id,name:f.i.name,cat:f.c.name,price:f.i.price,qty:1});render()},
+ add(d){const f=findItem(d.id);if(!f)return;const l=ui.cart.find(x=>x.id===d.id&&!lnote(x));l?l.qty++:ui.cart.push({id:d.id,name:f.i.name,cat:f.c.name,price:f.i.price,qty:1});render()},
  custom(){pad({title:'自訂金額',prefix:'$',ok:v=>{if(v>0)ui.cart.push({id:uid(),name:'自訂金額',cat:'自訂金額',price:v,qty:1})}})},
+ lnote(d){ui.modal={kind:'lnote',idx:Number(d.id)};render()},
+ lnoteTog(d){const l=ui.cart[ui.modal.idx],a=l.notes||(l.notes=[]),i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);render()},
+ lnoteClr(){ui.cart[ui.modal.idx].notes=[];render()},
  inc(d){ui.cart[d.id].qty++;render()},
  dec(d){const l=ui.cart[d.id];if(--l.qty<=0)ui.cart.splice(d.id,1);render()},
  qty(d){const l=ui.cart[d.id];pad({title:l.name+'　數量',ok:v=>{if(v>0)l.qty=v;else ui.cart.splice(d.id,1)}})},
@@ -501,7 +507,7 @@ const act={
  itemDel(d){const f=findItem(d.id);ask('刪除「'+f.i.name+'」？','','刪除',()=>{f.c.items=f.c.items.filter(x=>x.id!==d.id)})},
  logoDel(){db.settings.logo='';save();render()},
  testPrint(){printOrder({no:0,dayNo:0,time:new Date().toISOString(),items:[{name:'測試品項',price:70,qty:2}],subtotal:140,discount:0,total:140,pay:'現金',received:200,change:60},true,1)},
- csv(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const rows=[['單號','結帳時間','當日號','品項','小計','折扣','金額','付款','收現','找零','狀態']].concat(db.orders.map(o=>['#'+no8(o.no),stamp(o.time),o.dayNo,o.items.map(i=>i.name+'x'+i.qty).join('; '),o.subtotal,o.discount,o.total,o.pay,o.received,o.change,o.void?'作廢':'已開立']));
+ csv(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const rows=[['單號','結帳時間','當日號','品項','小計','折扣','金額','付款','收現','找零','狀態']].concat(db.orders.map(o=>['#'+no8(o.no),stamp(o.time),o.dayNo,o.items.map(i=>i.name+(i.note?'('+i.note+')':'')+'x'+i.qty).join('; '),o.subtotal,o.discount,o.total,o.pay,o.received,o.change,o.void?'作廢':'已開立']));
   download('fengshan-orders-'+today()+'.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')},
  backup(){download('fengshan-pos-backup-'+today()+'.json',JSON.stringify(db),'application/json')}
 };
