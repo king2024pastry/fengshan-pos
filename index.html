@@ -112,9 +112,11 @@ function toast(m){ui.toast=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>
 const subtotal=()=>ui.cart.reduce((s,l)=>s+l.price*l.qty,0);
 function discAmt(){const d=ui.disc,sub=subtotal();if(!d||sub<=0)return 0;return d.type==='pct'?Math.round(sub*d.value/100):Math.min(d.value,sub)}
 const total=()=>subtotal()-discAmt();
+const PAYS=[['line','LINE Pay'],['tw','台灣 Pay'],['ue','Uber Eats'],['fp','熊貓'],['fm','foodomo']],PLAT=['Uber Eats','熊貓','foodomo'];
+const payDivs=o=>PAYS.map(([k,n])=>`<div><small>${n}</small><b>${money(o[k]||0)}</b></div>`).join(''),payOps=o=>PAYS.map(([k,n])=>({t:'kv',a:n,b:money(o[k]||0)}));
 const dayOrders=day=>db.orders.filter(o=>o.date===day);
 function stats(day){const all=dayOrders(day),ok=all.filter(o=>!o.void);const sum=p=>ok.filter(o=>o.pay===p).reduce((s,o)=>s+o.total,0);
- return{count:ok.length,voids:all.length-ok.length,net:ok.reduce((s,o)=>s+o.total,0),cash:sum('現金'),line:sum('LINE Pay'),tw:sum('台灣 Pay'),disc:ok.reduce((s,o)=>s+o.discount,0)}}
+ return{count:ok.length,voids:all.length-ok.length,net:ok.reduce((s,o)=>s+o.total,0),cash:sum('現金'),...Object.fromEntries(PAYS.map(([k,n])=>[k,sum(n)])),disc:ok.reduce((s,o)=>s+o.discount,0)}}
 
 /* ---------- 登入與雲端同步（Firebase） ---------- */
 const FB={apiKey:'AIzaSyCsKdvxSsOwPPAKFptOpFzXylwYjfasiZg',authDomain:'fengshan-pos.firebaseapp.com',projectId:'fengshan-pos',appId:'1:476668099757:web:f3988da47eb9249939da24'};
@@ -202,24 +204,24 @@ function repRange(){if(!ui.rep){const n=new Date();ui.rep=monthRange(n.getFullYe
 function itemCat(i){if(i.cat)return i.cat;if(i.name==='自訂金額')return '自訂金額';for(const c of db.menu)if(c.items.some(x=>x.name===i.name))return c.name;return '其他'}
 function report(from,to){
  if(from>to)[from,to]=[to,from];
- const all=db.orders.filter(o=>o.date>=from&&o.date<=to),ok=all.filter(o=>!o.void),cats={},items={},days={};let gross=0,cash=0,line=0,tw=0,net=0,disc=0;
- for(const o of ok){const d=days[o.date]||(days[o.date]={date:o.date,count:0,net:0,cash:0,line:0,tw:0});d.count++;d.net+=o.total;net+=o.total;disc+=o.discount;
-  if(o.pay==='LINE Pay'){d.line+=o.total;line+=o.total}else if(o.pay==='台灣 Pay'){d.tw+=o.total;tw+=o.total}else{d.cash+=o.total;cash+=o.total}
+ const all=db.orders.filter(o=>o.date>=from&&o.date<=to),ok=all.filter(o=>!o.void),cats={},items={},days={};let gross=0,net=0,disc=0;const z=()=>Object.fromEntries([['cash',0]].concat(PAYS.map(([k])=>[k,0]))),T=z(),key=p=>(PAYS.find(x=>x[1]===p)||['cash'])[0];
+ for(const o of ok){const d=days[o.date]||(days[o.date]={date:o.date,count:0,net:0,...z()});d.count++;d.net+=o.total;net+=o.total;disc+=o.discount;
+  const pk=key(o.pay);d[pk]+=o.total;T[pk]+=o.total;
   for(const i of o.items){const a=i.price*i.qty,cn=itemCat(i),k=cn+'\u0001'+i.name;gross+=a;
    const c=cats[cn]||(cats[cn]={name:cn,qty:0,amt:0});c.qty+=i.qty;c.amt+=a;
    const it=items[k]||(items[k]={name:i.name,cat:cn,qty:0,amt:0});it.qty+=i.qty;it.amt+=a}}
- return{from,to,count:ok.length,voids:all.length-ok.length,net,disc,gross,cash,line,tw,
+ return{from,to,count:ok.length,voids:all.length-ok.length,net,disc,gross,...T,
   days:Object.values(days).sort((a,b)=>a.date<b.date?-1:1),cats:Object.values(cats).sort((a,b)=>b.amt-a.amt),items:Object.values(items).sort((a,b)=>b.qty-a.qty||b.amt-a.amt)}}
 function reportHtml(r,px){
  const kv=(a,b)=>`<div style="display:flex;justify-content:space-between"><span>${a}</span><span>${b}</span></div>`,hr='<div style="border-top:1px dashed #000;margin:.5em 0"></div>';
  return `<div style="font-family:-apple-system,'PingFang TC',sans-serif;font-size:${px}px;color:#000;line-height:1.5;padding:0 .3em"><div style="text-align:center;font-size:1.4em;font-weight:700">銷售報表</div>
  <div style="text-align:center">${r.from} ~ ${r.to}</div>${kv('列印時間',stamp(new Date().toISOString()))}${hr}
- ${kv('營業天數',r.days.length)}${kv('結帳筆數',r.count)}${kv('現金',money(r.cash))}${kv('LINE Pay',money(r.line))}${kv('台灣 Pay',money(r.tw))}${kv('作廢張數',r.voids)}${hr}
+ ${kv('營業天數',r.days.length)}${kv('結帳筆數',r.count)}${kv('現金',money(r.cash))}${PAYS.map(([k,n])=>kv(n,money(r[k]))).join('')}${kv('作廢張數',r.voids)}${hr}
  ${r.cats.map(c=>kv(esc(c.name)+' ×'+c.qty,money(c.amt))).join('')}${hr}${kv('銷售合計',money(r.gross))}${kv('折扣合計',money(-r.disc))}
  <div style="display:flex;justify-content:space-between;font-size:1.3em;font-weight:700"><span>營業淨額</span><span>${money(r.net)}</span></div><div style="height:1.5em"></div></div>`}
 function reportOps(r){
  const L=[{t:'c',text:'銷售報表',size:34,bold:1},{t:'c',text:r.from+' ~ '+r.to},{t:'kv',a:'列印時間',b:stamp(new Date().toISOString()).slice(5)},{t:'hr'},
-  {t:'kv',a:'營業天數',b:String(r.days.length)},{t:'kv',a:'結帳筆數',b:String(r.count)},{t:'kv',a:'現金',b:money(r.cash)},{t:'kv',a:'LINE Pay',b:money(r.line)},{t:'kv',a:'台灣 Pay',b:money(r.tw)},{t:'kv',a:'作廢張數',b:String(r.voids)},{t:'hr'}];
+  {t:'kv',a:'營業天數',b:String(r.days.length)},{t:'kv',a:'結帳筆數',b:String(r.count)},{t:'kv',a:'現金',b:money(r.cash)},...payOps(r),{t:'kv',a:'作廢張數',b:String(r.voids)},{t:'hr'}];
  r.cats.forEach(c=>L.push({t:'kv',a:c.name+' ×'+c.qty,b:money(c.amt)}));
  L.push({t:'hr'},{t:'kv',a:'銷售合計',b:money(r.gross)},{t:'kv',a:'折扣合計',b:money(-r.disc)},{t:'kv',a:'營業淨額',b:money(r.net),size:30,bold:1});return L}
 
@@ -229,7 +231,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>王子神谷</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v2</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v3</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -243,16 +245,16 @@ const views={
    <div><span>折扣${ui.disc?(ui.disc.type==='pct'?`（${ui.disc.value}% off）`:''):''}</span><span>${da?money(-da):'$0'}</span></div>
    <div class="big"><span>應收</span><span>${money(sub-da)}</span></div>
    <div class="row"><button class="ghost" data-act="clear">清空</button><button class="ghost" data-act="disc">折扣</button></div>
-   <div class="row"><button class="pri" data-act="cash">現金結帳</button></div><div class="row"><button class="dark" data-act="epay" data-id="LINE Pay">LINE Pay</button><button class="dark" data-act="epay" data-id="台灣 Pay">台灣 Pay</button></div></div></div></div>`},
+   <div class="row"><button class="pri" data-act="cash">現金結帳</button></div><div class="row"><button class="dark" data-act="epay" data-id="LINE Pay">LINE Pay</button><button class="dark" data-act="epay" data-id="台灣 Pay">台灣 Pay</button></div><div class="row">${PLAT.map(n=>`<button class="ghost" data-act="epay" data-id="${n}">${n}</button>`).join('')}</div></div></div></div>`},
  orders(){
   const list=dayOrders(ui.day).slice().reverse(),s=stats(ui.day);
   return `<div class="page"><div class="card"><label><span>日期</span><input type="date" data-ch="day" value="${ui.day}"></label>
-  <div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金</small><b>${money(s.cash)}</b></div><div><small>LINE Pay</small><b>${money(s.line)}</b></div><div><small>台灣 Pay</small><b>${money(s.tw)}</b></div><div><small>作廢</small><b>${s.voids}</b></div></div></div>
+  <div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金</small><b>${money(s.cash)}</b></div>${payDivs(s)}<div><small>作廢</small><b>${s.voids}</b></div></div></div>
   <div class="card"><table><tr><th>單號</th><th>時間</th><th>當日號</th><th>付款</th><th class="r">金額</th><th></th></tr>
   ${list.map(o=>`<tr class="${o.void?'void':''}"><td>#${no8(o.no)}</td><td>${stamp(o.time).slice(11)}</td><td>${o.dayNo}</td><td>${o.pay}</td><td class="r">${money(o.total)}</td><td class="r"><button class="ghost" data-act="order" data-id="${o.id}">明細</button></td></tr>`).join('')||'<tr><td colspan="6" style="color:#999">這天沒有訂單</td></tr>'}</table></div></div>`},
  close(){
   const d=today(),s=stats(d),done=db.closes.filter(c=>c.date===d);
-  return `<div class="page"><div class="card"><h3>今日小結（${d}）</h3><div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金銷售</small><b>${money(s.cash)}</b></div><div><small>LINE Pay</small><b>${money(s.line)}</b></div><div><small>台灣 Pay</small><b>${money(s.tw)}</b></div><div><small>折扣合計</small><b>${money(s.disc)}</b></div><div><small>作廢張數</small><b>${s.voids}</b></div></div></div>
+  return `<div class="page"><div class="card"><h3>今日小結（${d}）</h3><div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金銷售</small><b>${money(s.cash)}</b></div>${payDivs(s)}<div><small>折扣合計</small><b>${money(s.disc)}</b></div><div><small>作廢張數</small><b>${s.voids}</b></div></div></div>
   <div class="card"><h3>關帳</h3>${done.length?`<p style="color:#a0651a">今天已關帳 ${done.length} 次，可再次關帳。</p>`:''}
    <label><span>開店零用金</span><input id="cFloat" type="number" inputmode="numeric" value="0"></label>
    <label><span>實點現金</span><input id="cCount" type="number" inputmode="numeric" placeholder="錢箱內現金總額"></label>
@@ -267,14 +269,14 @@ const views={
    <label><span>開始日期</span><input type="date" data-ch="repFrom" value="${g.from}"></label><label><span>結束日期</span><input type="date" data-ch="repTo" value="${g.to}"></label>
    <div class="row">${[['today','今天'],['month','本月'],['last','上個月'],['year','今年']].map(([k,n])=>`<button class="ghost" data-act="repQuick" data-id="${k}">${n}</button>`).join('')}</div>
    <div class="row"><button class="dark" data-act="repPrint">列印報表</button><button class="ghost" data-act="repCsv">匯出 CSV</button></div></div>
-  <div class="card"><h3>營業總覽（${r.from} ~ ${r.to}）</h3><div class="kv"><div><small>營業淨額</small><b>${money(r.net)}</b></div><div><small>營業天數</small><b>${r.days.length}</b></div><div><small>結帳筆數</small><b>${r.count}</b></div><div><small>平均客單</small><b>${r.count?money(Math.round(r.net/r.count)):'—'}</b></div><div><small>現金</small><b>${money(r.cash)}</b></div><div><small>LINE Pay</small><b>${money(r.line)}</b></div><div><small>台灣 Pay</small><b>${money(r.tw)}</b></div><div><small>折扣合計</small><b>${money(r.disc)}</b></div><div><small>作廢張數</small><b>${r.voids}</b></div></div></div>
+  <div class="card"><h3>營業總覽（${r.from} ~ ${r.to}）</h3><div class="kv"><div><small>營業淨額</small><b>${money(r.net)}</b></div><div><small>營業天數</small><b>${r.days.length}</b></div><div><small>結帳筆數</small><b>${r.count}</b></div><div><small>平均客單</small><b>${r.count?money(Math.round(r.net/r.count)):'—'}</b></div><div><small>現金</small><b>${money(r.cash)}</b></div>${payDivs(r)}<div><small>折扣合計</small><b>${money(r.disc)}</b></div><div><small>作廢張數</small><b>${r.voids}</b></div></div></div>
   <div class="card"><h3>類別銷售</h3><p style="color:#777">各類別金額為折扣前；全部類別合計 ${money(r.gross)} − 折扣 ${money(r.disc)} ＝ 營業淨額 ${money(r.net)}。</p><table><tr><th>類別</th><th class="r">數量</th><th class="r">金額</th><th class="r">占比</th></tr>
   ${r.cats.map(c=>`<tr><td>${esc(c.name)}</td><td class="r">${c.qty}</td><td class="r">${money(c.amt)}</td><td class="r">${pct(c.amt)}</td></tr>`).join('')||none(4)}</table></div>
   <div class="card"><h3>商品銷售排行</h3><table><tr><th>#</th><th>商品</th><th>類別</th><th class="r">數量</th><th class="r">金額</th></tr>
   ${r.items.map((i,n)=>`<tr><td>${n+1}</td><td>${esc(i.name)}</td><td>${esc(i.cat)}</td><td class="r">${i.qty}</td><td class="r">${money(i.amt)}</td></tr>`).join('')||none(5)}</table></div>
-  <div class="card"><h3>每日營業額</h3><table><tr><th>日期</th><th class="r">筆數</th><th class="r">現金</th><th class="r">LINE Pay</th><th class="r">台灣 Pay</th><th class="r">營業淨額</th></tr>
-  ${r.days.map(d=>`<tr><td>${d.date}</td><td class="r">${d.count}</td><td class="r">${money(d.cash)}</td><td class="r">${money(d.line)}</td><td class="r">${money(d.tw)}</td><td class="r">${money(d.net)}</td></tr>`).join('')||none(6)}
-  ${r.days.length?`<tr><th>合計</th><th class="r">${r.count}</th><th class="r">${money(r.cash)}</th><th class="r">${money(r.line)}</th><th class="r">${money(r.tw)}</th><th class="r">${money(r.net)}</th></tr>`:''}</table></div></div>`},
+  <div class="card"><h3>每日營業額</h3><table><tr><th>日期</th><th class="r">筆數</th><th class="r">現金</th>${PAYS.map(x=>`<th class="r">${x[1]}</th>`).join('')}<th class="r">營業淨額</th></tr>
+  ${r.days.map(d=>`<tr><td>${d.date}</td><td class="r">${d.count}</td><td class="r">${money(d.cash)}</td>${PAYS.map(x=>`<td class="r">${money(d[x[0]])}</td>`).join('')}<td class="r">${money(d.net)}</td></tr>`).join('')||none(4+PAYS.length)}
+  ${r.days.length?`<tr><th>合計</th><th class="r">${r.count}</th><th class="r">${money(r.cash)}</th>${PAYS.map(x=>`<th class="r">${money(r[x[0]])}</th>`).join('')}<th class="r">${money(r.net)}</th></tr>`:''}</table></div></div>`},
  menu(){
   return `<div class="page"><p style="color:#777">修改後自動儲存。價格可填負數（折抵用）。</p>${db.menu.map((c,ci)=>`<div class="card"><div class="mrow"><input data-ch="catName" data-id="${c.id}" value="${esc(c.name)}" style="font-weight:700"><button data-act="catUp" data-id="${ci}">↑</button><button data-act="catDown" data-id="${ci}">↓</button><button data-act="catDel" data-id="${c.id}">刪除類別</button></div>
   ${c.items.map((i,ii)=>`<div class="mrow"><input data-ch="itemName" data-id="${i.id}" value="${esc(i.name)}"><input class="p" type="number" data-ch="itemPrice" data-id="${i.id}" value="${i.price}"><button data-act="itemUp" data-id="${c.id}" data-i="${ii}">↑</button><button data-act="itemDel" data-id="${i.id}">✕</button></div>`).join('')}
@@ -339,7 +341,7 @@ function summaryHtml(c,px){
  const kv=(a,b)=>`<div style="display:flex;justify-content:space-between"><span>${a}</span><span>${b}</span></div>`;
  return `<div style="font-family:-apple-system,'PingFang TC',sans-serif;font-size:${px}px;color:#000;line-height:1.5;padding:0 .3em"><div style="text-align:center;font-size:1.4em;font-weight:700">${c.staff!==undefined?'關帳單':'小結單'}</div>
  ${kv('日期',c.date)}${kv('列印時間',stamp(c.at))}${c.staff!==undefined?kv('負責人',esc(c.staff)):''}<div style="border-top:1px dashed #000;margin:.5em 0"></div>
- ${kv('結帳筆數',c.count)}${kv('營業淨額',money(c.net))}${kv('現金銷售',money(c.cash))}${kv('LINE Pay',money(c.line))}${kv('台灣 Pay',money(c.tw))}${kv('折扣合計',money(c.disc))}${kv('作廢張數',c.voids)}
+ ${kv('結帳筆數',c.count)}${kv('營業淨額',money(c.net))}${kv('現金銷售',money(c.cash))}${PAYS.map(([k,n])=>kv(n,money(c[k]||0))).join('')}${kv('折扣合計',money(c.disc))}${kv('作廢張數',c.voids)}
  ${c.staff!==undefined?kv('零用金',money(c.float))+kv('實點現金',money(c.counted))+kv('短溢',money(c.diff)):''}<div style="height:1.5em"></div></div>`;
 }
 /* --- Star WebPRNT Browser：把收據畫成圖送給出單機，可一次印多聯並各自裁切 --- */
@@ -357,7 +359,7 @@ function receiptOps(o){
 function summaryOps(c){
  const closed=c.staff!==undefined,L=[{t:'c',text:closed?'關帳單':'小結單',size:34,bold:1},{t:'kv',a:'日期',b:c.date},{t:'kv',a:'列印時間',b:stamp(c.at).slice(5)}];
  if(closed)L.push({t:'kv',a:'負責人',b:c.staff});
- L.push({t:'hr'},{t:'kv',a:'結帳筆數',b:String(c.count)},{t:'kv',a:'營業淨額',b:money(c.net)},{t:'kv',a:'現金銷售',b:money(c.cash)},{t:'kv',a:'LINE Pay',b:money(c.line)},{t:'kv',a:'台灣 Pay',b:money(c.tw)},{t:'kv',a:'折扣合計',b:money(c.disc)},{t:'kv',a:'作廢張數',b:String(c.voids)});
+ L.push({t:'hr'},{t:'kv',a:'結帳筆數',b:String(c.count)},{t:'kv',a:'營業淨額',b:money(c.net)},{t:'kv',a:'現金銷售',b:money(c.cash)},...payOps(c),{t:'kv',a:'折扣合計',b:money(c.disc)},{t:'kv',a:'作廢張數',b:String(c.voids)});
  if(closed)L.push({t:'kv',a:'零用金',b:money(c.float)},{t:'kv',a:'實點現金',b:money(c.counted)},{t:'kv',a:'短溢',b:money(c.diff)});
  return L;
 }
@@ -441,7 +443,7 @@ const act={
  cash(){if(!ui.cart.length)return toast('尚未選擇商品');const t=total();if(t<0)return toast('應收金額不可為負');if(t===0)return finish('現金',0);
   const q=[['剛好',t]];[100,500,1000].forEach(b=>{const v=Math.ceil(t/b)*b;if(v>t&&!q.some(x=>x[1]===v))q.push([money(v),v])});
   pad({title:'現金結帳　應收 '+money(t),prefix:'$',quick:q,hint:v=>v>=t?'找零 '+money(v-t):'尚差 '+money(t-v),ok:v=>{if(v<t){toast('收現金額不足');return false}finish('現金',v);return 'done'}})},
- epay(d){if(!ui.cart.length)return toast('尚未選擇商品');const t=total();if(t<0)return toast('應收金額不可為負');ask('以「'+d.id+'」結帳 '+money(t)+'？','請先確認客人已付款成功。不收現金、不開錢箱。','結帳',()=>{finish(d.id);return 'done'})},
+ epay(d){if(!ui.cart.length)return toast('尚未選擇商品');const t=total();if(t<0)return toast('應收金額不可為負');ask('以「'+d.id+'」結帳 '+money(t)+'？',PLAT.includes(d.id)?'外送平台訂單，只登記、不收款、不開錢箱。':'請先確認客人已付款成功。不收現金、不開錢箱。','結帳',()=>{finish(d.id);return 'done'})},
  padKey(d){const m=ui.modal;if(m.raw){m.value=d.id==='⌫'?m.value.slice(0,-1):(m.value+d.id).slice(0,6);return render()}if(d.id==='⌫')m.value=m.value.slice(0,-1);else if((m.value+d.id).length<=7)m.value=String(Number(m.value+d.id));if(m.value==='0')m.value='';render()},
  padQuick(d){ui.modal.value=String(d.id);render()},
  padOk(){const m=ui.modal,r=m.ok(m.raw?m.value:Number(m.value||0));if(r===false||r==='done')return;ui.modal=null;render()},
@@ -458,8 +460,8 @@ const act={
  repQuick(d){const n=new Date(),y=n.getFullYear(),m=n.getMonth();ui.rep=d.id==='today'?{from:today(),to:today()}:d.id==='last'?monthRange(y,m-1):d.id==='year'?{from:y+'-01-01',to:y+'-12-31'}:monthRange(y,m);render()},
  repPrint(){const g=repRange(),r=report(g.from,g.to);send(px=>[reportHtml(r,px)],false,[reportOps(r)])},
  repCsv(){const g=repRange(),r=report(g.from,g.to),q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  const rows=[['銷售報表',r.from+' ~ '+r.to],[],['營業淨額',r.net],['營業天數',r.days.length],['結帳筆數',r.count],['現金',r.cash],['LINE Pay',r.line],['台灣 Pay',r.tw],['銷售合計（折扣前）',r.gross],['折扣合計',r.disc],['作廢張數',r.voids],[],
-   ['類別','數量','金額']].concat(r.cats.map(c=>[c.name,c.qty,c.amt]),[[],['商品','類別','數量','金額']],r.items.map(i=>[i.name,i.cat,i.qty,i.amt]),[[],['日期','筆數','現金','LINE Pay','台灣 Pay','營業淨額']],r.days.map(d=>[d.date,d.count,d.cash,d.line,d.tw,d.net]));
+  const rows=[['銷售報表',r.from+' ~ '+r.to],[],['營業淨額',r.net],['營業天數',r.days.length],['結帳筆數',r.count],['現金',r.cash],...PAYS.map(([k,n])=>[n,r[k]]),['銷售合計（折扣前）',r.gross],['折扣合計',r.disc],['作廢張數',r.voids],[],
+   ['類別','數量','金額']].concat(r.cats.map(c=>[c.name,c.qty,c.amt]),[[],['商品','類別','數量','金額']],r.items.map(i=>[i.name,i.cat,i.qty,i.amt]),[[],['日期','筆數','現金',...PAYS.map(x=>x[1]),'營業淨額']],r.days.map(d=>[d.date,d.count,d.cash,...PAYS.map(x=>d[x[0]]),d.net]));
   download('fengshan-report-'+r.from+'_'+r.to+'.csv','\ufeff'+rows.map(x=>x.map(q).join(',')).join('\r\n'),'text/csv')},
  logout(){const n=pendingN();ask('登出？',n?'還有 '+n+' 筆資料尚未上傳到雲端，建議等右上角顯示「已同步」再登出。':'登出後要重新輸入帳號密碼才能使用。雲端資料不會被刪除。','登出',()=>{localStorage.removeItem(AK);authed=false;lock();ui.tab='sale';if(fb)fb.U.signOut(fb.auth).catch(()=>{})})},
  cfgLocal(){sync.cfgAsk='';db.cfgU=Date.now();sync.out.cfg=true;saveSync();save();ui.modal=null;render();syncNow();toast('已採用這台裝置的菜單，正在上傳')},
